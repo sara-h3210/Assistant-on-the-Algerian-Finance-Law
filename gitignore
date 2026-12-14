@@ -1,0 +1,13 @@
+# generated / heavy files
+embeddings_article.npy
+raw_*.json
+loi_20*.json
+chunks_fixed_*.json
+val_partial.csv
+# source PDFs (public, download from joradp.dz)
+*.pdf
+# python / notebooks
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+.DS_Store
