@@ -1,0 +1,3 @@
+﻿model,params_M,dim,index_seconds,French recall@5,French MRR,Arabic/darja recall@5,Arabic/darja MRR,Arabic/darja recall@5 (oracle year),Arabic/darja year policy ok
+multilingual-e5-base,278,768,15,1.0,0.8756666666666666,0.76,0.6741880341880342,0.76,1.0
+bge-m3,568,1024,41,1.0,0.9366666666666665,1.0,0.915,1.0,1.0

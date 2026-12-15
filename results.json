@@ -1,0 +1,39 @@
+{
+  "n_questions": 30,
+  "n_answerable": 25,
+  "n_refuse": 5,
+  "recall_at_5": {
+    "article": 1.0,
+    "fixed 600 strict": 1.0,
+    "fixed 600 lenient": 1.0,
+    "fixed 1200 strict": 0.8,
+    "fixed 1200 lenient": 1.0,
+    "fixed 1800 strict": 0.52,
+    "fixed 1800 lenient": 1.0
+  },
+  "recall_at_8_article": 1.0,
+  "answer_accuracy": 0.88,
+  "answer_accuracy_n": 25,
+  "citations_correct": 0.92,
+  "refusals_correct": 1.0,
+  "failures": [
+    {
+      "id": 21,
+      "type": "yoy",
+      "problem": "incorrect (manual)",
+      "answer": "En 2025, aucune modification n'a été apportée au tarif de la vignette automobile pour les véhicules de tourisme et utilitaires. En 2026, la vignette automobile peut être acquise en ligne et ne nécessi"
+    },
+    {
+      "id": 23,
+      "type": "yoy",
+      "problem": "incorrect (manual)",
+      "answer": "En 2025 : Les dépenses engagées dans des activités de recherche et développement au sein de l'entreprise, ainsi que celles engagées dans le cadre des programmes d'innovation ouverte, réalisés avec les"
+    },
+    {
+      "id": 24,
+      "type": "yoy",
+      "problem": "incorrect (manual)",
+      "answer": "En 2025 : L'impôt forfaitaire unique est établi sur une période biennale, avec une évaluation forfaitaire du chiffre d'affaires par année civile. Les contribuables doivent accepter le montant notifié "
+    }
+  ]
+}

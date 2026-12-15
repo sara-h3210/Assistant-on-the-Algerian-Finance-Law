@@ -1,0 +1,41 @@
+{
+  "arabic_darja": {
+    "n_questions": 30,
+    "answer_language": "french",
+    "answer_accuracy": 0.56,
+    "answer_accuracy_n": 25,
+    "citations_correct": 0.64,
+    "refusals_correct": 1.0,
+    "year_policy_ok": 1.0,
+    "year_policy_ok_french": 1.0,
+    "by_lang_accuracy": {
+      "ar": 0.5555555555555556,
+      "darja": 0.5714285714285714,
+      "mixed": 0.5555555555555556
+    }
+  },
+  "embedding_comparison": {
+    "multilingual-e5-base": {
+      "params_M": 278,
+      "dim": 768,
+      "index_seconds": 15,
+      "French recall@5": 1.0,
+      "French MRR": 0.8756666667,
+      "Arabic/darja recall@5": 0.76,
+      "Arabic/darja MRR": 0.6741880342,
+      "Arabic/darja recall@5 (oracle year)": 0.76,
+      "Arabic/darja year policy ok": 1.0
+    },
+    "bge-m3": {
+      "params_M": 568,
+      "dim": 1024,
+      "index_seconds": 41,
+      "French recall@5": 1.0,
+      "French MRR": 0.9366666667,
+      "Arabic/darja recall@5": 1.0,
+      "Arabic/darja MRR": 0.915,
+      "Arabic/darja recall@5 (oracle year)": 1.0,
+      "Arabic/darja year policy ok": 1.0
+    }
+  }
+}

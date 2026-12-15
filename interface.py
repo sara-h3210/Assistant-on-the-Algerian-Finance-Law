@@ -1,14 +1,12 @@
-"""Algerian Finance Law Assistant: Streamlit interface connected to the notebook pipeline.
+"""Assistant sur la loi de finances algérienne : interface Streamlit (en français).
 
-Files produced by the notebook (put them next to this file):
-  chunks_article.json   the article chunks (cell "chunks_article.json")
-  results.json          the measured numbers (export cell, optional)
-Created automatically on first launch:
-  embeddings_article.npy
+Fichiers produits par le notebook finance_law_rag.ipynb (à placer à côté de ce fichier) :
+  chunks_article.json     les articles découpés            (section 3)
+  embeddings_article.npy  les vecteurs, facultatif         (section 4)
 
-Needs: pip install streamlit pandas numpy requests sentence-transformers
-Ollama must be running with the model:  ollama serve  /  ollama pull qwen2.5:7b-instruct
-Run:  streamlit run interface.py
+Il faut aussi Ollama avec le modèle :   ollama serve   et   ollama pull qwen2.5:7b-instruct
+Installation :  pip install -r requirements.txt
+Lancement    :  streamlit run interface.py
 """
 import html
 import json
@@ -17,37 +15,34 @@ import re
 import time
 
 import numpy as np
-import pandas as pd
 import requests
 import streamlit as st
 
-# ----------------------------------------------------------------- settings
+# ----------------------------------------------------------------- réglages
 CHUNKS_FILE = "chunks_article.json"
 VECTORS_FILE = "embeddings_article.npy"
-RESULTS_FILE = "results.json"
 EMBED_MODEL = "intfloat/multilingual-e5-base"
 OLLAMA_URL = "http://localhost:11434/api/chat"
 LLM_NAME = "qwen2.5:7b-instruct"
-THRESHOLD = None          # same value as in the notebook (set it from the score analysis)
 MAX_CONTEXT_CHARS = 16000
 
-DISCLAIMER = "This tool is not legal or tax advice. Always check the Journal officiel."
-OUT_MSG = "I cannot answer: this information is not in the finance laws 2025 and 2026 of my corpus."
+REFUSAL = ("Je ne trouve pas la réponse dans les lois de finances 2025 et 2026 du corpus. "
+           "Je préfère ne pas inventer une réponse.")
+DISCLAIMER = "Cet outil ne constitue pas un conseil juridique ou fiscal. Vérifiez toujours le Journal officiel."
 REFUSAL_REASONS = {
-    "refused_year": "The question mentions a finance law that is not in the corpus (only 2025 and 2026).",
-    "refused_score": "No retrieved article was close enough to the question.",
-    "refused_llm": "The model judged that the retrieved articles do not answer the question.",
-    "refused_format": "The model did not return a valid answer format, so nothing is shown.",
-    "refused_unverified": "The model cited no article that was really in its context, so the answer was rejected.",
+    "refused_year": "La question porte sur une loi de finances absente du corpus (seules 2025 et 2026 y figurent).",
+    "refused_llm": "Le modèle a jugé que les articles retrouvés ne répondent pas à la question.",
+    "refused_format": "Le modèle n'a pas rendu un format de réponse valide : rien n'est affiché.",
+    "refused_unverified": "Le modèle n'a cité aucun article réellement présent dans son contexte : la réponse est rejetée.",
 }
 EXAMPLES = [
-    "Quel est le taux de droits de douane sur les chauffe-eaux solaires ?",
-    "Qu'est-ce qui a changé en 2026 pour l'importation de bovins et ovins vivants ?",
-    "Quel est le taux de la régularisation fiscale volontaire ?",
+    "Quel est le taux de droits de douane sur l'importation de bovins et ovins vivants destinés à l'abattage en 2026 ?",
+    "Qu'est-ce qui a changé pour la vignette automobile entre 2025 et 2026 ?",
+    "Quel est le droit de timbre pour un passeport de 48 pages ?",
     "Quel est le taux de l'impôt sur le revenu en France en 2026 ?",
 ]
 
-# ----------------------------------------------------------------- notebook code: years
+# ----------------------------------------------------------------- code du notebook : années
 MONTHS = "janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre"
 DATE = re.compile(rf"\b\d{{1,2}}(?:er)?\s+(?:{MONTHS})\s+(?:19|20)\d{{2}}"
                   r"|\b\d{1,2}/\d{1,2}/(?:19|20)\d{2}", re.I)
@@ -83,8 +78,8 @@ def topic_query(question):
     return topic if len(topic) > 15 else question
 
 
-# ----------------------------------------------------------------- notebook code: retrieval
-@st.cache_resource(show_spinner="Loading the embedding model and the index (first launch takes a few minutes)...")
+# ----------------------------------------------------------------- code du notebook : recherche
+@st.cache_resource(show_spinner="Chargement du modèle d'embeddings et de l'index (1re ouverture : quelques minutes)...")
 def load_index():
     from sentence_transformers import SentenceTransformer
     with open(CHUNKS_FILE, encoding="utf-8") as f:
@@ -94,7 +89,7 @@ def load_index():
     if os.path.exists(VECTORS_FILE):
         vectors = np.load(VECTORS_FILE)
         if len(vectors) != len(chunks):
-            vectors = None                                   # chunks changed: recompute
+            vectors = None                                   # les chunks ont changé : on recalcule
     if vectors is None:
         vectors = np.asarray(model.encode(["passage: " + c["text"] for c in chunks],
                                           normalize_embeddings=True, show_progress_bar=False))
@@ -103,7 +98,7 @@ def load_index():
 
 
 def search(question, idx, year, k=5, kind="article"):
-    """The k closest chunks of ONE year (years are never mixed)."""
+    """Les k chunks les plus proches d'UNE seule année de loi (les années ne sont jamais mélangées)."""
     model, chunks, vectors = idx
     q = model.encode("query: " + question, normalize_embeddings=True)
     scores = vectors @ q
@@ -149,7 +144,7 @@ def build_context(items):
     return "\n\n".join(out)
 
 
-# ----------------------------------------------------------------- notebook code: generation
+# ----------------------------------------------------------------- code du notebook : génération
 SYSTEM = """Tu es un assistant qui explique en français simple les lois de finances algériennes de 2025 et 2026.
 RÈGLES
 1. Réponds UNIQUEMENT avec les EXTRAITS fournis. Aucune connaissance extérieure, aucun chiffre ou taux absent des extraits.
@@ -195,45 +190,44 @@ def amendment_notes(cited_items):
         if key in seen or not c["amends"]:
             continue
         seen.add(key)
-        target = c["amended_code"] or "an existing text"
+        target = c["amended_code"] or "un texte existant"
         if c["amended_article"]:
             target += f", article {c['amended_article']}"
         if c["has_unchanged_marker"]:
-            notes.append(f"Article {c['article']} of the finance law {c['year']} only amends {target}. "
-                         "The passages marked \"sans changement\" are not in the corpus: "
-                         "the complete rule cannot be reconstructed here.")
+            notes.append(f"L'article {c['article']} de la loi de finances {c['year']} ne fait "
+                         f"que modifier {target}. Les passages « sans changement » ne figurent pas dans "
+                         f"le corpus : la règle complète ne peut pas être reconstituée ici.")
         else:
-            notes.append(f"Article {c['article']} of the finance law {c['year']} only amends {target}. "
-                         "The full text of that article is in the code itself, outside the corpus.")
+            notes.append(f"L'article {c['article']} de la loi de finances {c['year']} ne fait "
+                         f"que modifier {target}. Le texte complet de cet article figure dans ce code, "
+                         f"hors corpus.")
     return notes
 
 
 def answer_question(question, idx, years=None):
-    """Same layers as the notebook. Returns a dict; `chunks` = the cited articles (all parts)."""
-    res = {"question": question, "status": None, "answer": "", "citations": [], "chunks": [],
-           "notes": [], "top1": None, "years": None, "dropped_citations": 0}
-    if unsupported_year(question):                                           # layer 0
+    """Même logique que le notebook (sections 7.5) : trois couches de refus."""
+    res = {"question": question, "status": None, "answer": REFUSAL, "citations": [],
+           "sources": [], "extracts": [], "notes": [], "top1": None, "years": None,
+           "dropped_citations": 0}
+    if unsupported_year(question):                                           # couche 0
         res["status"] = "refused_year"
         return res
     ctx = retrieve(question, idx, years=years)
     res["top1"], res["years"] = ctx["top1"], ctx["years"]
-    if THRESHOLD is not None and ctx["top1"] < THRESHOLD:                    # layer 1
-        res["status"] = "refused_score"
-        return res
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": f"EXTRAITS\n{build_context(ctx['items'])}\n\nQUESTION : {question}"}]
-    data = parse_llm(llm(messages))                                          # layer 2
+    data = parse_llm(llm(messages))                                          # couche 1
     if not isinstance(data, dict):
         res["status"] = "refused_format"
         return res
     if data.get("refused") or not str(data.get("answer", "")).strip():
         res["status"] = "refused_llm"
         return res
-    available = {}
+    available = {}                                                           # couche 2
     for c in ctx["items"]:
         available.setdefault((c["year"], c["article"]), []).append(c)
     valid, dropped = [], 0
-    for cit in data.get("citations") or []:                                  # layer 3
+    for cit in data.get("citations") or []:
         try:
             key = (int(cit["year"]), str(cit["article"]).strip())
         except Exception:
@@ -248,13 +242,16 @@ def answer_question(question, idx, years=None):
         res["status"] = "refused_unverified"
         return res
     cited = [available[k] for k in valid]
-    res.update(status="answered", answer=str(data["answer"]).strip(), citations=valid,
-               chunks=[{**parts[0], "text": "\n".join(p["text"] for p in parts)} for parts in cited],
-               notes=amendment_notes([parts[0] for parts in cited]))
+    res.update(
+        status="answered", answer=str(data["answer"]).strip(), citations=valid,
+        notes=amendment_notes([p[0] for p in cited]),
+        sources=[f"Loi de finances {p[0]['year']}, article {p[0]['article']} (JO p. {p[0]['page']})" for p in cited],
+        extracts=[{"label": f"LF {p[0]['year']}, article {p[0]['article']}, JO p. {p[0]['page']}",
+                   "text": "\n".join(c["text"] for c in p)} for p in cited])
     return res
 
 
-# ----------------------------------------------------------------- page style
+# ----------------------------------------------------------------- style de la page
 CSS = """<style>
 #MainMenu, footer {visibility:hidden}
 .block-container {padding-top:1.4rem; max-width:1100px}
@@ -270,10 +267,6 @@ CSS = """<style>
 .badge.y25 {background:#7A5C12}
 .quote {border-left:4px solid #E0A93B; background:#EFEADB; color:#3B4A42; padding:8px 13px; margin-top:8px; font-style:italic; font-size:.86rem; border-radius:0 9px 9px 0}
 .small {font-size:.76rem; color:#6B7A72}
-.metric {background:#0E3B2E; color:#F4EFE4; padding:20px 12px; border-radius:16px; text-align:center}
-.metric b {display:block; font-size:2.1rem; color:#E0A93B}
-.step {background:#F7F4EC; color:#15231D; border-radius:16px; padding:18px; border:1px solid #E1D9C5; height:100%}
-.step i {font-style:normal; font-weight:800; font-size:1.6rem; color:#8A5A00}
 </style>"""
 
 
@@ -281,63 +274,52 @@ def esc(t):
     return html.escape(t or "").replace("\n", "<br>")
 
 
-def badge(c):
-    return (f'<span class="badge {"y25" if c["year"] == 2025 else ""}">'
-            f'Article {c["article"]} · Law {c["year"]} · JO page {c["page"]}</span>')
+def badge(year, label):
+    return f'<span class="badge {"y25" if year == 2025 else ""}">{esc(label)}</span>'
 
 
 def show(res):
     if res["status"] != "answered":
         reason = REFUSAL_REASONS.get(res["status"], "")
-        st.markdown(f'<div class="card refuse"><b>🚫 No answer</b><br>{esc(OUT_MSG)}'
-                    f'<br><span class="small">Reason: {esc(reason)} (status: {res["status"]})</span></div>',
+        st.markdown(f'<div class="card refuse"><b>🚫 Pas de réponse</b><br>{esc(REFUSAL)}'
+                    f'<br><span class="small">Raison : {esc(reason)} (statut : {res["status"]})</span></div>',
                     unsafe_allow_html=True)
         return
-    badges = "".join(badge(c) for c in res["chunks"])
+    badges = "".join(badge(y, s) for (y, _), s in zip(res["citations"], res["sources"]))
     st.markdown(f'<div class="card">{badges}<br>{esc(res["answer"])}</div>', unsafe_allow_html=True)
     for note in res["notes"]:
-        st.markdown(f'<div class="card amend"><b>ℹ Incomplete answer.</b> {esc(note)}</div>',
+        st.markdown(f'<div class="card amend"><b>ℹ Réponse incomplète.</b> {esc(note)}</div>',
                     unsafe_allow_html=True)
-    st.markdown("**Extracts used** (what the answer is based on)")
+    st.markdown("**Extraits utilisés** (ceux sur lesquels repose la réponse)")
     cols = st.columns(2)
-    for i, c in enumerate(res["chunks"]):
-        text = c["text"]
-        text = text if len(text) <= 900 else text[:900] + " [...]"
+    for i, ((year, _), e) in enumerate(zip(res["citations"], res["extracts"])):
+        text = e["text"] if len(e["text"]) <= 900 else e["text"][:900] + " [...]"
         with cols[i % 2]:
-            st.markdown(f'<div class="card">{badge(c)}<div class="quote">{esc(text)}</div></div>',
+            st.markdown(f'<div class="card">{badge(year, e["label"])}<div class="quote">{esc(text)}</div></div>',
                         unsafe_allow_html=True)
-    meta = f'Years searched: {", ".join(map(str, res["years"]))} · best retrieval score {res["top1"]:.2f} (not a confidence)'
+    meta = (f'Années recherchées : {", ".join(map(str, res["years"]))} · '
+            f'meilleur score de recherche {res["top1"]:.2f} (ce n\'est pas une mesure de confiance)')
     if res.get("seconds") is not None:
         meta += f' · {res["seconds"]:.0f} s'
     if res.get("tokens"):
-        meta += f' · {res["tokens"]} prompt tokens'
+        meta += f' · {res["tokens"]} tokens de prompt'
     if res["dropped_citations"]:
-        meta += f' · {res["dropped_citations"]} invalid citation(s) dropped'
+        meta += f' · {res["dropped_citations"]} citation(s) invalide(s) écartée(s)'
     st.markdown(f'<span class="small">{meta}</span>', unsafe_allow_html=True)
 
 
-def load_results():
-    if not os.path.exists(RESULTS_FILE):
-        return None
-    with open(RESULTS_FILE, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def pct(v):
-    return "--" if v is None else f"{100 * v:.0f}%"
-
-
 def main():
-    st.set_page_config(page_title="Algerian Finance Law Assistant", page_icon="📜", layout="wide")
+    st.set_page_config(page_title="Assistant loi de finances algérienne", page_icon="📜", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown('<div class="hero"><h1>Algerian Finance Law Assistant</h1>'
-                '<p>Ask a question in plain language. Every answer cites the article and the year, '
-                'or says clearly that it cannot answer. The corpus is in French, so questions and answers are in French.</p>'
-                '<span class="pill">Finance law 2025</span><span class="pill">Finance law 2026</span></div>'
-                f'<div class="disc"><b>⚠ Warning:</b> {DISCLAIMER}</div>', unsafe_allow_html=True)
+    st.markdown('<div class="hero"><h1>Assistant sur la loi de finances algérienne</h1>'
+                '<p>Posez une question en langage simple. Chaque réponse cite l\'article et l\'année de la loi, '
+                'ou indique clairement qu\'elle ne peut pas répondre.</p>'
+                '<span class="pill">Loi de finances 2025</span><span class="pill">Loi de finances 2026</span></div>'
+                f'<div class="disc"><b>⚠ Avertissement :</b> {DISCLAIMER}</div>', unsafe_allow_html=True)
 
     if not os.path.exists(CHUNKS_FILE):
-        st.error(f"`{CHUNKS_FILE}` not found. Run the notebook up to the chunking cell and copy the file next to this one.")
+        st.error(f"Fichier `{CHUNKS_FILE}` introuvable. Exécutez le notebook jusqu'à la section 3 "
+                 "et placez le fichier à côté de `interface.py`.")
         st.stop()
     idx = load_index()
     _, chunks, _ = idx
@@ -345,85 +327,43 @@ def main():
 
     with st.sidebar:
         st.markdown("### Options")
-        choice = st.radio("Law year", ["Auto", "2025", "2026", "Both"], horizontal=True,
-                          help="Auto: the year is read from the question (both years for 'what changed' questions).")
-        years = {"Auto": None, "2025": [2025], "2026": [2026], "Both": [2025, 2026]}[choice]
-        st.markdown("### Try an example")
+        choice = st.radio("Année de la loi", ["Auto", "2025", "2026", "Les deux"], horizontal=True,
+                          help="Auto : l'année est lue dans la question (les deux années pour les questions « qu'est-ce qui a changé »).")
+        years = {"Auto": None, "2025": [2025], "2026": [2026], "Les deux": [2025, 2026]}[choice]
+        st.markdown("### Essayer un exemple")
         for ex in EXAMPLES:
-            if st.button(ex, use_container_width=True):
+            if st.button(ex, width="stretch"):
                 st.session_state.queued = ex
         st.markdown("---")
-        st.caption(f"Corpus: finance law 2025 ({n[2025]} articles) and finance law 2026 ({n[2026]} articles), French version.")
-        st.caption(f"Model: {LLM_NAME} (Ollama) · embeddings: {EMBED_MODEL}")
-        if st.button("🗑 Clear chat", use_container_width=True):
+        st.caption(f"Corpus : loi de finances 2025 ({n[2025]} articles) et 2026 ({n[2026]} articles), version française.")
+        st.caption(f"Modèle : {LLM_NAME} (Ollama) · embeddings : {EMBED_MODEL}")
+        if st.button("🗑 Effacer la conversation", width="stretch"):
             st.session_state.history = []
 
-    tab_chat, tab_eval, tab_how = st.tabs(["💬 Assistant", "📊 Evaluation", "⚙ How it works"])
-
-    with tab_chat:
-        if "history" not in st.session_state:
-            st.session_state.history = []
-        if not st.session_state.history:
-            st.info("Ask a question below, or click an example in the sidebar.")
-        for q, res in st.session_state.history:
-            st.chat_message("user").write(q)
-            with st.chat_message("assistant"):
+    if "history" not in st.session_state:
+        st.session_state.history = []
+    if not st.session_state.history:
+        st.info("Posez une question ci-dessous, ou cliquez sur un exemple dans le menu de gauche.")
+    for q, res in st.session_state.history:
+        st.chat_message("user").write(q)
+        with st.chat_message("assistant"):
+            show(res)
+    question = st.chat_input("Posez une question sur la loi de finances...") or st.session_state.pop("queued", None)
+    if question:
+        st.chat_message("user").write(question)
+        with st.chat_message("assistant"):
+            try:
+                t0 = time.time()
+                with st.spinner("Recherche des articles et rédaction de la réponse..."):
+                    res = answer_question(question, idx, years=years)
+                res["seconds"], res["tokens"] = time.time() - t0, LAST.get("prompt_tokens")
                 show(res)
-        question = st.chat_input("Posez une question sur la loi de finances...") or st.session_state.pop("queued", None)
-        if question:
-            st.chat_message("user").write(question)
-            with st.chat_message("assistant"):
-                try:
-                    t0 = time.time()
-                    with st.spinner("Searching the articles and writing the answer..."):
-                        res = answer_question(question, idx, years=years)
-                    res["seconds"], res["tokens"] = time.time() - t0, LAST.get("prompt_tokens")
-                    show(res)
-                    st.session_state.history.append((question, res))
-                except requests.exceptions.ConnectionError:
-                    st.error("Cannot reach Ollama at localhost:11434. Start it with `ollama serve` "
-                             f"and make sure `{LLM_NAME}` is pulled.")
-                except Exception as e:
-                    st.error(f"Error: {e}")
-
-    with tab_eval:
-        r = load_results()
-        if r is None:
-            st.info(f"`{RESULTS_FILE}` not found. Run the export cell of the notebook and copy the file next to this one. "
-                    "No numbers are shown until real measurements exist.")
-        else:
-            st.caption(f"Measured on {r.get('n_questions', '?')} test questions "
-                       f"({r.get('n_answerable', '?')} answerable, {r.get('n_refuse', '?')} out of corpus).")
-            rec = (r.get("recall_at_5") or {}).get("article")
-            for col, (label, v) in zip(st.columns(4), [
-                    ("Recall@5", rec), ("Answer accuracy", r.get("answer_accuracy")),
-                    ("Correct citations", r.get("citations_correct")), ("Correct refusals", r.get("refusals_correct"))]):
-                col.markdown(f'<div class="metric"><b>{pct(v)}</b>{label}</div>', unsafe_allow_html=True)
-            if r.get("answer_accuracy") is None:
-                st.warning("Answer accuracy is not measured yet (manual check or LLM judge).")
-            if r.get("recall_at_5"):
-                st.markdown("### Result 4.1 · Chunking comparison (Recall@5)")
-                df = pd.DataFrame({"Recall@5 (%)": {k: 100 * v for k, v in r["recall_at_5"].items()}})
-                st.bar_chart(df, color="#2F7D5B")
-                if len({round(v, 2) for v in r["recall_at_5"].values()}) == 1:
-                    st.caption("All variants score the same: the test set cannot separate them. Say so in the defence.")
-            if r.get("failures"):
-                st.markdown("### Failures analysed")
-                st.dataframe(pd.DataFrame(r["failures"]), use_container_width=True)
-
-    with tab_how:
-        steps = [("1", "Extract", "Read the Journal officiel PDF and clean the text."),
-                 ("2", "Chunk", "One chunk per article, with article, year, page and amendment information."),
-                 ("3", "Search", "Multilingual-e5 embeddings find the closest chunks, one law year at a time."),
-                 ("4", "Answer", "The model answers from the chunks only, every citation is checked, or it refuses.")]
-        for col, (num, t, d) in zip(st.columns(4), steps):
-            col.markdown(f'<div class="step"><i>{num}</i><h4>{t}</h4>{d}</div>', unsafe_allow_html=True)
-        st.markdown("#### Safeguards")
-        st.markdown("- Every answer cites the article and the year, and each citation must be in the context given to the model.\n"
-                    "- Questions about a law that is not in the corpus (2024, 2027...) are refused before any search.\n"
-                    "- The model can refuse when the extracts do not answer.\n"
-                    "- Retrieval is done per year and 2025 and 2026 are labelled separately in the context.\n"
-                    "- Articles that only amend another code are flagged as incomplete, and the rule is not reconstructed.")
+                st.session_state.history.append((question, res))
+            except requests.exceptions.ConnectionError:
+                st.error("Impossible de joindre Ollama sur localhost:11434. Lancez `ollama serve` "
+                         f"et vérifiez que le modèle `{LLM_NAME}` est téléchargé.")
+            except Exception as e:
+                st.error(f"Erreur : {e}")
 
 
 if __name__ == "__main__":
